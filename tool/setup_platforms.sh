@@ -20,6 +20,11 @@ if ! grep -q RECORD_AUDIO "$MANIFEST"; then
   rm -f "$MANIFEST.bak"
 fi
 
+# Nome visibile sotto l'icona (il pacchetto resta dev.clipforge, così l'aggiornamento
+# si installa sopra la versione precedente).
+sed -i.bak -E 's#android:label="[^"]*"#android:label="D. Clip maker Lab"#' "$MANIFEST"
+rm -f "$MANIFEST.bak"
+
 # Android: modello di ritaglio oggetti di ML Kit (scaricato da Google Play Services).
 if ! grep -q subject_segment "$MANIFEST"; then
   sed -i.bak 's#</application>#    <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="subject_segment" />\n    </application>#' "$MANIFEST"
@@ -33,9 +38,10 @@ add_key() {
     || /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST"
 }
 if [ -x /usr/libexec/PlistBuddy ]; then
-  add_key NSPhotoLibraryUsageDescription "ClipForge usa i tuoi video per montarli."
-  add_key NSPhotoLibraryAddUsageDescription "ClipForge salva i video esportati nella galleria."
-  add_key NSMicrophoneUsageDescription "ClipForge registra la voce fuori campo."
+  add_key CFBundleDisplayName "D. Clip maker Lab"
+  add_key NSPhotoLibraryUsageDescription "D. Clip maker Lab usa i tuoi video per montarli."
+  add_key NSPhotoLibraryAddUsageDescription "D. Clip maker Lab salva i video esportati nella galleria."
+  add_key NSMicrophoneUsageDescription "D. Clip maker Lab registra la voce fuori campo."
   sed -i '' -E "s/# platform :ios, '[0-9.]+'/platform :ios, '15.6'/" ios/Podfile 2>/dev/null || true
 else
   echo "Non sei su macOS: aggiungi a mano a $PLIST le chiavi"
@@ -43,4 +49,5 @@ else
 fi
 
 flutter pub get
+dart run flutter_launcher_icons
 echo "Fatto. Avvia con: flutter run"

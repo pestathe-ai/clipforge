@@ -119,7 +119,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: ClipForge build ${{ github.run_number }}
+          name: D. Clip maker Lab build ${{ github.run_number }}
           body: |
             Per quasi tutti i telefoni Android recenti scarica **app-arm64-v8a-release.apk**.
             Da questa versione gli aggiornamenti si installano sopra la precedente

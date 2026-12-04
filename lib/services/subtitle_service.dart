@@ -62,7 +62,7 @@ class SubtitleService {
     final dir = await _modelDir(m);
     await dir.create(recursive: true);
     final files = modelFiles(m);
-    final client = HttpClient()..userAgent = 'ClipForge';
+    final client = HttpClient()..userAgent = 'DClipMakerLab';
     try {
       var index = 0;
       for (final entry in files.entries) {

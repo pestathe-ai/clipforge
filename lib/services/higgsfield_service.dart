@@ -69,7 +69,7 @@ class HiggsfieldClient {
   Map<String, String> get _auth => {
         'Authorization': 'Key ${credentials.trim()}',
         'Content-Type': 'application/json',
-        'User-Agent': 'ClipForge',
+        'User-Agent': 'DClipMakerLab',
       };
 
   Future<Map<String, dynamic>> _json(String method, String url, [Object? body]) async {

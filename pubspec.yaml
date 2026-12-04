@@ -1,7 +1,7 @@
 name: clipforge
-description: Editor video open source in stile CapCut, scritto in Flutter con FFmpeg.
+description: D. Clip maker Lab, editor video in stile CapCut (Dom Studio), scritto in Flutter con FFmpeg.
 publish_to: "none"
-version: 0.8.0+8
+version: 0.9.0+9
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -30,13 +30,27 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "#1D3A8A"
+  adaptive_icon_foreground: "assets/icon/foreground.png"
+  min_sdk_android: 24
+  remove_alpha_ios: true
 
 flutter:
   uses-material-design: true
   assets:
     - assets/fonts/Poppins-Bold.ttf
+    - assets/fonts/Sora.ttf
   fonts:
     - family: Poppins
       fonts:
         - asset: assets/fonts/Poppins-Bold.ttf
           weight: 700
+    - family: Sora
+      fonts:
+        - asset: assets/fonts/Sora.ttf

@@ -1047,10 +1047,10 @@ class _EditorScreenState extends State<EditorScreen> with SingleTickerProviderSt
       var saved = false;
       try {
         if (!await Gal.hasAccess(toAlbum: true)) await Gal.requestAccess(toAlbum: true);
-        await Gal.putVideo(out, album: 'ClipForge');
+        await Gal.putVideo(out, album: 'D Clip maker Lab');
         saved = true;
       } catch (_) {}
-      _toast(saved ? 'Video salvato nella galleria (album ClipForge)' : 'Video esportato in: $out');
+      _toast(saved ? 'Video salvato nella galleria (album D Clip maker Lab)' : 'Video esportato in: $out');
     } on ExportException catch (e) {
       if (!mounted) return;
       Navigator.of(context).pop();

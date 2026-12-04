@@ -17,7 +17,7 @@ class ClipForgeApp extends StatelessWidget {
     ).copyWith(primary: accent, surface: const Color(0xFF15161A));
 
     return MaterialApp(
-      title: 'ClipForge',
+      title: 'D. Clip maker Lab',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: scheme,

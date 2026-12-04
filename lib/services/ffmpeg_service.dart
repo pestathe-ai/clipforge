@@ -229,7 +229,7 @@ class FFmpegService {
     final docs = await getApplicationDocumentsDirectory();
     final out = p.join(
       docs.path,
-      'ClipForge_${DateTime.now().millisecondsSinceEpoch}.mp4',
+      'DClipMakerLab_${DateTime.now().millisecondsSinceEpoch}.mp4',
     );
 
     final args = ExportCommand(

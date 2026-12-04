@@ -1,6 +1,6 @@
-# ClipForge
+# D. Clip maker Lab
 
-Editor video open source per Android e iOS, in stile CapCut. È scritto in
+Editor video open source (un'app Dom Studio, prima si chiamava ClipForge) per Android e iOS, in stile CapCut. È scritto in
 Flutter e usa FFmpeg per l'esportazione.
 
 ## Cosa fa (v0.2)
