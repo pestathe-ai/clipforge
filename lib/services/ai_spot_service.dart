@@ -20,7 +20,9 @@ enum ShotRole {
   crown('Corona', Icons.settings_rounded, 3),
   caseback('Fondello', Icons.flip_rounded, 3),
   strap('Cinturino', Icons.link_rounded, 3),
-  box('Scatola', Icons.inventory_2_rounded, 3);
+  box('Scatola', Icons.inventory_2_rounded, 3),
+  hand('In mano', Icons.back_hand_rounded, 3),
+  wrist('Al polso', Icons.watch_outlined, 3);
 
   const ShotRole(this.label, this.icon, this.seconds);
   final String label;
@@ -84,6 +86,10 @@ class AiSpotPrompts {
         ShotRole.strap => 'Low side-angle macro of the strap, not front-facing. Slowly track along it '
             'toward the case with very shallow depth of field; reflections travel across its edges and '
             'texture.',
+        ShotRole.hand => 'The watch held between the fingers, slowly turning toward the camera; very '
+            'shallow depth of field, warm light catching the case. The hands of the person stay natural.',
+        ShotRole.wrist => 'The watch worn on the wrist, sleeve and cuff visible. Slow, gentle camera move; '
+            'warm light, very shallow depth of field.',
         ShotRole.hero => 'The complete watch in a powerful luxury hero composition on deep black, case, '
             'dial, crown and strap visible. Extremely slow cinematic push-in with a very subtle upward '
             'camera movement. A warm highlight slowly sweeps across the case. End on a still, perfectly '

@@ -266,6 +266,43 @@ void main() {
     expect(SpotRequest(photos: const [], brand: '').detailsLine, '');
   });
 
+  test('spot vintage: racconto, tagli a tempo, sonoro e titolo con le grazie', () {
+    // Ruoli in disordine: polso, quadrante, in mano, fondello.
+    final plan = planVintage(const [ShotRole.wrist, ShotRole.dial, ShotRole.hand, ShotRole.caseback]);
+    expect(plan.first.item, 2); // si apre con l'orologio in mano
+    expect(plan.last.item, 0); // si chiude al polso
+    expect(plan.last.secs, closeTo(5 * vintageBeat, 1e-9));
+    // Ogni durata è un multiplo della battuta.
+    for (final s in plan) {
+      final beats = s.secs / vintageBeat;
+      expect((beats - beats.round()).abs(), lessThan(1e-9));
+    }
+    // Prima inquadrature lunghe, poi tagli più veloci.
+    expect(plan.first.secs, greaterThan(plan[plan.length - 2].secs));
+    final total = plan.fold<double>(0, (t, s) => t + s.secs);
+    expect(total, greaterThanOrEqualTo(13));
+    // Una sola foto: funziona lo stesso.
+    expect(planVintage(const [ShotRole.hero]).length, greaterThan(2));
+    expect(planVintage(const []), isEmpty);
+
+    final dir = Directory.systemTemp.createTempSync();
+    final wav = '${dir.path}/v.wav';
+    writeVintageSoundtrack(wav, 5, [0, 2.4, 3.6]);
+    final bytes = File(wav).readAsBytesSync();
+    expect(String.fromCharCodes(bytes.sublist(0, 4)), 'RIFF');
+    expect(bytes.length, 44 + 5 * 44100 * 4);
+
+    final o = VideoOverlay(kind: OverlayKind.text, text: 'ROLEX', start: Duration.zero,
+        end: const Duration(seconds: 1), serif: true);
+    expect(VideoOverlay.fromJson(o.toJson()).serif, isTrue);
+    final old = o.toJson()..remove('serif');
+    expect(VideoOverlay.fromJson(old).serif, isFalse);
+
+    final r = SpotRequest(photos: const [], brand: 'Rolex', model: 'Day-Date', year: '1972');
+    expect(r.titleLine, 'ROLEX DAY-DATE 1972');
+    expect(r.videoRole(3), ShotRole.hand);
+  });
+
   test('progetto vuoto lancia un errore', () {
     expect(() => ExportCommand(project: Project(), outputPath: '/o.mp4').build(), throwsStateError);
   });
@@ -470,6 +507,54 @@ void main() {
       preset: 'ultrafast',
     ).build();
     File('$dir/args_spotvideo.json').writeAsStringSync(jsonEncode(spotArgs));
+
+    // Spot vintage caldo: sfondo sfocato, vignetta, colore caldo, tagli secchi.
+    final vintage = Project(aspect: AspectRatioPreset.portrait)
+      ..background = CanvasBackground.blur
+      ..fps = 30
+      ..resolution = 720;
+    for (final shot in planVintage(const [ShotRole.hand, ShotRole.dial, ShotRole.caseback, ShotRole.wrist])) {
+      if (shot.item == 1) {
+        vintage.clips.add(VideoClip.image('$dir/photo.jpg', duration: Duration(milliseconds: (shot.secs * 1000).round()))
+          ..width = 800
+          ..height = 600
+          ..effect = ClipEffect.vignette
+          ..adjust = vintageLook
+          ..motion = KenBurns(linear: true, px: 0.2, py: 0, pw: 0.6, ph: 1,
+              from: const ShotRect(0, 0, 1), to: const ShotRect(0.05, 0.03, 0.9)));
+        continue;
+      }
+      final f = shot.item.isEven ? 'a.mp4' : 'b.mp4';
+      final (a, b) = spotVideoSegment(const Duration(seconds: 4), shot.at, shot.secs, speed: vintageVideoSpeed);
+      vintage.clips.add(VideoClip(
+        path: '$dir/$f',
+        sourceDuration: const Duration(seconds: 4),
+        hasAudio: false,
+        volume: 0,
+        trimStart: a,
+        trimEnd: b,
+        speed: vintageVideoSpeed,
+        width: f == 'a.mp4' ? 1280 : 720,
+        height: f == 'a.mp4' ? 720 : 1280,
+        effect: ClipEffect.vignette,
+        adjust: vintageLook,
+        cropZoom: shot.at > 0.7 ? 1.25 : 1.0,
+      ));
+    }
+    vintage.audios.add(AudioItem(path: '$dir/m.mp3', start: Duration.zero, duration: const Duration(seconds: 3),
+        isVoice: false));
+    final vTitle = VideoOverlay(kind: OverlayKind.text, text: 'ROLEX DAY-DATE 1972', start: const Duration(milliseconds: 200),
+        end: const Duration(milliseconds: 4800), fontSize: 40, outline: false, serif: true, cy: 0.11);
+    vintage.overlays.add(vTitle);
+    final vArgs = ExportCommand(
+      project: vintage,
+      outputPath: '$dir/out_vintage.mp4',
+      overlays: [RenderedOverlay(vTitle, '$dir/ov.png', 300, 100)],
+      preset: 'ultrafast',
+    ).build();
+    File('$dir/args_vintage.json').writeAsStringSync(jsonEncode(vArgs));
+    File('$dir/expected_vintage.txt')
+        .writeAsStringSync((vintage.totalDuration.inMicroseconds / 1e6).toStringAsFixed(3));
     File('$dir/expected_spotvideo.txt')
         .writeAsStringSync((spot.totalDuration.inMicroseconds / 1e6).toStringAsFixed(3));
   });

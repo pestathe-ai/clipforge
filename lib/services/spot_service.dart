@@ -31,12 +31,24 @@ class SpotVideo {
   final bool hasAudio;
 }
 
+/// Stile dello spot gratuito.
+enum SpotStyle {
+  luxury('Lusso nero', 'Ritagliato su nero, riflessi, marchio in chiusura'),
+  vintage('Vintage caldo', 'Luce dorata, tagli a tempo, chiusura al polso');
+
+  const SpotStyle(this.label, this.hint);
+  final String label;
+  final String hint;
+}
+
 /// Richiesta per lo spot gratuito (foto e clip video, tutto sul telefono).
 class SpotRequest {
   SpotRequest({
     required this.photos,
     required this.brand,
     this.videos = const [],
+    this.videoRoles = const [],
+    this.style = SpotStyle.luxury,
     this.model = '',
     this.year = '',
     this.caliber = '',
@@ -45,12 +57,22 @@ class SpotRequest {
   });
   final List<(String, ShotRole)> photos;
   final List<SpotVideo> videos;
+
+  /// Cosa mostra ogni clip (stesso ordine di [videos]).
+  final List<ShotRole> videoRoles;
+  final SpotStyle style;
   final String brand;
   final String model;
   final String year;
   final String caliber;
   final String endLine;
   final AspectRatioPreset aspect;
+
+  ShotRole videoRole(int i) => i < videoRoles.length ? videoRoles[i] : ShotRole.hand;
+
+  /// Riga del titolo vintage: "ROLEX DAY-DATE 1972".
+  String get titleLine =>
+      [brand, model, year].map((s) => s.trim()).where((s) => s.isNotEmpty).join(' ').toUpperCase();
 
   /// Riga sotto il modello: "1962 · CAL. 552".
   String get detailsLine => [
@@ -61,6 +83,70 @@ class SpotRequest {
 
 /// Rallentamento delle clip video nello spot (0,7× = movimento più morbido).
 const spotVideoSpeed = 0.7;
+
+/// Rallentamento delle clip nello stile vintage (gesti lenti, ma naturali).
+const vintageVideoSpeed = 0.8;
+
+/// Colore "vintage caldo": luce dorata, contrasto morbido, un filo di saturazione.
+const vintageLook = ColorAdjust(brightness: 0.01, contrast: 1.12, saturation: 1.08, warmth: 0.6, sharpen: 0.3);
+
+/// Un'inquadratura dello spot vintage: quale foto/clip, quanti secondi,
+/// e quale tratto (0…1) usare.
+class VintageShot {
+  const VintageShot(this.item, this.secs, this.at);
+  final int item;
+  final double secs;
+  final double at;
+}
+
+/// Ordine del racconto: presentazione in mano, intero, dettagli, polso.
+int vintageOrder(ShotRole r) => switch (r) {
+      ShotRole.hand => 0,
+      ShotRole.box => 1,
+      ShotRole.hero => 2,
+      ShotRole.dial => 3,
+      ShotRole.logo => 4,
+      ShotRole.caseback => 5,
+      ShotRole.crown => 6,
+      ShotRole.strap => 7,
+      ShotRole.wrist => 8,
+    };
+
+/// Battuta della musica (100 bpm). Tutte le durate sono multipli della
+/// battuta, così ogni taglio cade a tempo.
+const vintageBeat = 0.6;
+
+/// Pianifica lo spot vintage dai ruoli di foto e clip: prima metà con
+/// inquadrature lunghe (4 battute), poi tagli più veloci (2 battute) sugli
+/// stessi soggetti in un altro tratto, chiusura lunga al polso (o
+/// sull'orologio intero). Funzione pura (testabile).
+List<VintageShot> planVintage(List<ShotRole> roles) {
+  if (roles.isEmpty) return const [];
+  final idx = List<int>.generate(roles.length, (i) => i)
+    ..sort((a, b) {
+      final c = vintageOrder(roles[a]).compareTo(vintageOrder(roles[b]));
+      return c != 0 ? c : a.compareTo(b);
+    });
+  var lastPos = idx.lastIndexWhere((i) => roles[i] == ShotRole.wrist);
+  if (lastPos < 0) lastPos = idx.lastIndexWhere((i) => roles[i] == ShotRole.hero || roles[i] == ShotRole.hand);
+  if (lastPos < 0) lastPos = idx.length - 1;
+  final last = idx.removeAt(lastPos);
+  final core = idx.isEmpty ? [last] : idx;
+
+  const long = 4 * vintageBeat, short = 2 * vintageBeat, end = 5 * vintageBeat;
+  final shots = <VintageShot>[];
+  final half = (core.length + 1) ~/ 2;
+  for (var k = 0; k < core.length; k++) {
+    shots.add(VintageShot(core[k], k < half || core.length < 3 ? long : short, 0.4));
+  }
+  var t = shots.fold<double>(0, (s, e) => s + e.secs);
+  for (var k = 0; t < 13.0 && k < core.length * 2; k++) {
+    shots.add(VintageShot(core[k % core.length], short, k < core.length ? 0.75 : 0.2));
+    t += short;
+  }
+  shots.add(VintageShot(last, end, 0.55));
+  return shots;
+}
 
 /// Sceglie il tratto di una clip da usare: lungo [outSecs] secondi a video
 /// (cioè [outSecs] × [speed] secondi di girato), centrato intorno alla
@@ -91,6 +177,13 @@ class _Still {
   final bool isCutout;
 }
 
+class _VItem {
+  _VItem(this.role, {this.still, this.video});
+  final ShotRole role;
+  final _Still? still;
+  final SpotVideo? video;
+}
+
 /// Spot in stile pubblicità di lusso costruito solo dalle foto:
 /// - macro in "low-key" (lo sfondo va al nero, brillano metallo e oro),
 /// - orologio intero ritagliato (ML Kit Subject Segmentation) su nero,
@@ -103,6 +196,7 @@ class SpotService {
     final dir = Directory(p.join(docs.path, 'media', 'spot_${DateTime.now().millisecondsSinceEpoch}'));
     await dir.create(recursive: true);
     final aspect = r.aspect.width / r.aspect.height;
+    if (r.style == SpotStyle.vintage) return _buildVintage(r, dir, aspect, onProgress);
 
     // 1) Prepara le foto.
     final stills = <_Still>[];
@@ -327,7 +421,125 @@ class SpotService {
         ShotRole.strap => 4,
         ShotRole.box => 5,
         ShotRole.hero => 6,
+        ShotRole.hand => 7,
+        ShotRole.wrist => 8,
       };
+
+  // ───────────────────────── Stile vintage caldo ─────────────────────────
+
+  /// Spot in stile "vintage caldo" (come i reel dei commercianti di orologi
+  /// d'epoca): niente nero, luce dorata, tagli regolari a tempo che
+  /// accelerano, presentazione → dettagli → polso, una riga di testo in alto.
+  Future<Project> _buildVintage(
+      SpotRequest r, Directory dir, double aspect, void Function(String phase, double progress)? onProgress) async {
+    final items = <_VItem>[];
+    final steps = r.photos.length + r.videos.length + 2;
+    for (var i = 0; i < r.photos.length; i++) {
+      final (path, role) = r.photos[i];
+      onProgress?.call('Preparo la foto ${i + 1} di ${r.photos.length}', i / steps);
+      items.add(_VItem(role, still: await _plain(path, p.join(dir.path, 'foto_$i.png'), role)));
+    }
+    for (var i = 0; i < r.videos.length; i++) {
+      final v = r.videos[i];
+      onProgress?.call('Preparo la clip ${i + 1} di ${r.videos.length}', (r.photos.length + i) / steps);
+      final dest = p.join(dir.path, 'clip_$i${p.extension(v.path).toLowerCase()}');
+      await File(v.path).copy(dest);
+      items.add(_VItem(r.videoRole(i),
+          video: SpotVideo(path: dest, duration: v.duration, width: v.width, height: v.height, hasAudio: v.hasAudio)));
+    }
+    if (items.isEmpty) throw StateError('Scegli almeno una foto o una clip video');
+
+    onProgress?.call('Monto lo spot', 0.85);
+    final project = Project(aspect: r.aspect)
+      ..background = CanvasBackground.blur
+      ..fps = 30;
+    Duration ms(double secs) => Duration(milliseconds: (secs * 1000).round());
+
+    for (final shot in planVintage([for (final it in items) it.role])) {
+      final it = items[shot.item];
+      final v = it.video;
+      if (v != null) {
+        final (from, to) = spotVideoSegment(v.duration, shot.at, shot.secs, speed: vintageVideoSpeed);
+        project.clips.add(VideoClip(
+          path: v.path,
+          sourceDuration: v.duration,
+          hasAudio: false,
+          volume: 0,
+          trimStart: from,
+          trimEnd: to,
+          speed: vintageVideoSpeed,
+          width: v.width,
+          height: v.height,
+          effect: ClipEffect.vignette,
+          adjust: vintageLook,
+          cropZoom: shot.at > 0.7 ? 1.25 : 1.0,
+        ));
+      } else {
+        final s = it.still!;
+        // Primo passaggio: inquadratura piena; poi dettagli più stretti.
+        final detail = shot.at > 0.7 || shot.at < 0.3;
+        final c = shot.at > 0.7 ? const Offset(0.47, 0.44) : (shot.at < 0.3 ? const Offset(0.55, 0.58) : const Offset(0.5, 0.5));
+        project.clips.add(VideoClip.image(s.path, duration: ms(shot.secs))
+          ..width = s.w
+          ..height = s.h
+          ..motion = _move(s, aspect, c, const Offset(0.02, -0.03), detail ? 0.7 : 1.0, 0.93)
+          ..effect = ClipEffect.vignette
+          ..adjust = vintageLook);
+      }
+    }
+
+    final total = project.totalDuration;
+    final title = r.titleLine;
+    if (title.isNotEmpty) {
+      project.overlays.add(VideoOverlay(
+        kind: OverlayKind.text,
+        text: title,
+        start: const Duration(milliseconds: 200),
+        end: project.startOf(1 < project.clips.length ? 1 : 0) + const Duration(milliseconds: 2400),
+        color: const Color(0xFFF6EFE4),
+        fontSize: 40,
+        outline: false,
+        serif: true,
+        cy: 0.11,
+        animIn: AnimIn.fade,
+        animOut: AnimOut.fade,
+      ));
+    }
+    if (r.endLine.trim().isNotEmpty && project.clips.length > 1) {
+      project.overlays.add(VideoOverlay(
+        kind: OverlayKind.text,
+        text: r.endLine.trim(),
+        start: project.startOf(project.clips.length - 1) + const Duration(milliseconds: 300),
+        end: total,
+        color: const Color(0xFFF6EFE4),
+        fontSize: 36,
+        outline: false,
+        serif: true,
+        cy: 0.11,
+        animIn: AnimIn.fade,
+        animOut: AnimOut.none,
+      ));
+    }
+
+    onProgress?.call('Creo il sonoro', 0.95);
+    final cuts = [for (var i = 0; i < project.clips.length; i++) project.startOf(i).inMicroseconds / 1e6];
+    final wav = p.join(dir.path, 'sonoro.wav');
+    final totalS = total.inMicroseconds / 1e6;
+    await Isolate.run(() => writeVintageSoundtrack(wav, totalS, cuts));
+    project.audios.add(AudioItem(path: wav, start: Duration.zero, duration: total, isVoice: false));
+    onProgress?.call('Fatto', 1);
+    return project;
+  }
+
+  /// Foto senza correzioni (il colore caldo lo fa l'esportazione), ridotta e
+  /// raddrizzata secondo l'EXIF.
+  Future<_Still> _plain(String src, String out, ShotRole role) async {
+    final img = await _decode(src);
+    final w = img.width, h = img.height;
+    await _savePng(img, out);
+    img.dispose();
+    return _Still(out, w, h, role);
+  }
 
   // ───────────────────────── Inquadrature ─────────────────────────
 
@@ -759,6 +971,141 @@ void writeSpotSoundtrack(String path, double total, List<double> macroCuts, doub
     pcm.setInt16(k * 4 + 2, (r * 32767).round().clamp(-32768, 32767), Endian.little);
   }
   bytes.add(pcm.buffer.asUint8List());
+  File(path).writeAsBytesSync(bytes.toBytes(), flush: true);
+}
+
+/// Colonna sonora "vintage caldo" (WAV 44,1 kHz stereo, 100 bpm): accordi di
+/// piano elettrico morbido, basso, cassa e spazzole leggere, fruscio di vinile
+/// e una nota di campanello su ogni taglio. Funzione pura (testabile).
+void writeVintageSoundtrack(String path, double total, List<double> cuts) {
+  const sr = 44100;
+  final n = (total * sr).round();
+  final out = Float64List(n);
+  final rng = math.Random(7);
+  double noise() => rng.nextDouble() * 2 - 1;
+
+  void add(List<double> sig, double at, double gain) {
+    final i = (at * sr).round();
+    for (var k = 0; k < sig.length && i + k < n; k++) {
+      if (i + k >= 0) out[i + k] += sig[k] * gain;
+    }
+  }
+
+  List<double> keys(List<double> freqs, double dur) => [
+        for (var k = 0; k < (dur * sr).round(); k++)
+          () {
+            final t = k / sr;
+            var v = 0.0;
+            for (final f in freqs) {
+              v += math.sin(2 * math.pi * f * t) + 0.3 * math.sin(4 * math.pi * f * t) * math.exp(-t / 0.35);
+            }
+            return v / freqs.length * math.min(1.0, t / 0.012) * math.exp(-t / 1.4);
+          }(),
+      ];
+  List<double> bass(double f, double dur) => [
+        for (var k = 0; k < (dur * sr).round(); k++)
+          math.sin(2 * math.pi * f * k / sr) * math.min(1.0, k / 300) * math.exp(-(k / sr) / 0.9),
+      ];
+  List<double> kick(double dur) {
+    final s = <double>[];
+    var ph = 0.0;
+    for (var k = 0; k < (dur * sr).round(); k++) {
+      final t = k / sr;
+      ph += 2 * math.pi * 52 * (1 + 1.5 * math.exp(-t / 0.03)) / sr;
+      s.add(math.sin(ph) * math.exp(-t / 0.22));
+    }
+    return s;
+  }
+
+  List<double> brush(double dec, double dur) {
+    final s = <double>[];
+    var prev = 0.0;
+    for (var k = 0; k < (dur * sr).round(); k++) {
+      final x = noise();
+      s.add((x - prev) * math.exp(-(k / sr) / dec));
+      prev = x;
+    }
+    return s;
+  }
+
+  List<double> bell(double f, double dur) => [
+        for (var k = 0; k < (dur * sr).round(); k++)
+          (math.sin(2 * math.pi * f * k / sr) + 0.4 * math.sin(2 * math.pi * f * 2.76 * k / sr)) *
+              math.min(1.0, k / 100) *
+              math.exp(-(k / sr) / 0.7),
+      ];
+
+  // La minore 9, Fa maj7, Do maj7, Sol 6: un giro caldo e un po' nostalgico.
+  const chords = [
+    [220.0, 261.63, 329.63, 392.0, 493.88],
+    [174.61, 220.0, 261.63, 329.63],
+    [196.0, 246.94, 261.63, 329.63],
+    [196.0, 246.94, 293.66, 329.63],
+  ];
+  const roots = [55.0, 43.65, 65.41, 49.0];
+  final bar = 4 * vintageBeat;
+  for (var b = 0; b * bar < total; b++) {
+    final at = b * bar;
+    final c = chords[b % 4];
+    add(keys(c, bar + 0.8), at, 0.5);
+    add(keys(c, bar), at + 2 * vintageBeat, 0.22);
+    add(bass(roots[b % 4], bar), at, 0.45);
+  }
+  for (var k = 0; k * vintageBeat < total; k++) {
+    final at = k * vintageBeat;
+    if (k % 2 == 0) add(kick(0.4), at, 0.55);
+    if (k % 2 == 1) add(brush(0.09, 0.25), at, 0.12);
+    add(brush(0.015, 0.06), at + vintageBeat / 2, 0.05);
+  }
+  final bells = [987.77, 1174.66, 1318.51, 1174.66];
+  for (var i = 1; i < cuts.length; i++) {
+    add(bell(bells[i % bells.length], 1.2), cuts[i], 0.1);
+  }
+  // Fruscio di vinile.
+  for (var k = 0; k < n; k++) {
+    out[k] += noise() * 0.004;
+    if (rng.nextDouble() < 0.00012) out[k] += noise() * 0.15;
+  }
+
+  var peak = 1e-9;
+  for (var k = 0; k < n; k++) {
+    out[k] = _tanh(out[k] * 1.1);
+    if (out[k].abs() > peak) peak = out[k].abs();
+  }
+  final header = ByteData(44);
+  final dataLen = n * 4;
+  void str(int o, String s) {
+    for (var i = 0; i < s.length; i++) {
+      header.setUint8(o + i, s.codeUnitAt(i));
+    }
+  }
+
+  str(0, 'RIFF');
+  header.setUint32(4, 36 + dataLen, Endian.little);
+  str(8, 'WAVE');
+  str(12, 'fmt ');
+  header.setUint32(16, 16, Endian.little);
+  header.setUint16(20, 1, Endian.little);
+  header.setUint16(22, 2, Endian.little);
+  header.setUint32(24, sr, Endian.little);
+  header.setUint32(28, sr * 4, Endian.little);
+  header.setUint16(32, 4, Endian.little);
+  header.setUint16(34, 16, Endian.little);
+  str(36, 'data');
+  header.setUint32(40, dataLen, Endian.little);
+  final pcm = ByteData(dataLen);
+  final delay = (0.015 * sr).round();
+  for (var k = 0; k < n; k++) {
+    final t = k / sr;
+    final fade = math.min(1.0, t / 0.3) * math.min(1.0, (total - t) / 2.0).clamp(0.0, 1.0);
+    final l = out[k] / peak * 0.8 * fade;
+    final r = (k >= delay ? out[k - delay] : 0.0) / peak * 0.8 * 0.92 * fade;
+    pcm.setInt16(k * 4, (l * 32767).round().clamp(-32768, 32767), Endian.little);
+    pcm.setInt16(k * 4 + 2, (r * 32767).round().clamp(-32768, 32767), Endian.little);
+  }
+  final bytes = BytesBuilder()
+    ..add(header.buffer.asUint8List())
+    ..add(pcm.buffer.asUint8List());
   File(path).writeAsBytesSync(bytes.toBytes(), flush: true);
 }
 

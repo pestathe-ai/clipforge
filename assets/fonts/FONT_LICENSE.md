@@ -8,3 +8,5 @@ Testo completo: https://openfontlicense.org/open-font-license-official-text/
 Prima di pubblicare l'app, copia qui il testo integrale della licenza come OFL.txt.
 
 Sora (assets/fonts/Sora.ttf): SIL Open Font License 1.1, testo completo in OFL-Sora.txt.
+
+Cormorant Garamond (assets/fonts/Cormorant.ttf): SIL Open Font License 1.1, testo completo in OFL-Cormorant.txt.

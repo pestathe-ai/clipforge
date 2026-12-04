@@ -57,6 +57,11 @@ Flutter e usa FFmpeg per l'esportazione.
 
 - **Spot prodotto gratuito, rifatto in stile pubblicità di lusso**: funziona sul telefono, senza internet e senza costi. Le macro sono in low-key (lo sfondo va al nero e brillano metallo e oro). L'orologio intero viene ritagliato su nero con ML Kit Subject Segmentation (solo Android; il modello si scarica una volta). La camera si muove lenta e a velocità costante, i tagli sono secchi, i riflessi scorrono solo sul metallo e l'orologio emerge dal buio. In chiusura c'è il marchio, e la colonna sonora è generata sui tagli (ticchettio, salita, colpi bassi).
 
+### Novità v0.10
+
+- **Spot prodotto, nuovo stile "Vintage caldo"** (ora predefinito), ispirato ai reel dei commercianti di orologi d'epoca: luce dorata e vignettatura invece del fondo nero, tagli secchi a tempo di musica (4 battute, poi 2 nella seconda metà), racconto dalla presentazione in mano ai dettagli fino al polso, una riga di testo in alto con marchio, modello e anno in un carattere con le grazie (Cormorant Garamond), colonna sonora calda con piano elettrico, spazzole e fruscio di vinile. Lo stile "Lusso nero" resta disponibile.
+- **Ruoli anche per le clip video**: in mano, quadrante, fondello, corona, cinturino, intero, al polso. Per le foto si aggiungono "In mano" e "Al polso".
+
 ### Novità v0.9
 
 - **Nuovo nome: D. Clip maker Lab**, con l'icona della famiglia D. di Dom Studio. Il pacchetto interno non cambia, quindi l'aggiornamento si installa sopra la versione precedente.

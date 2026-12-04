@@ -37,9 +37,12 @@ class OverlayLayout {
     final isSticker = o.kind == OverlayKind.sticker;
     final fontSize = o.fontSize * scale;
     final maxWidth = frameWidth * scale * (isSticker ? 1.0 : 0.88);
+    final serif = o.serif && !isSticker;
     final base = TextStyle(
-      fontFamily: isSticker ? null : 'Poppins',
-      fontWeight: FontWeight.w700,
+      fontFamily: isSticker ? null : (serif ? 'Cormorant' : 'Poppins'),
+      fontWeight: serif ? FontWeight.w600 : FontWeight.w700,
+      fontVariations: serif ? const [FontVariation('wght', 600)] : null,
+      letterSpacing: serif ? fontSize * 0.06 : null,
       fontSize: fontSize,
       height: 1.15,
     );

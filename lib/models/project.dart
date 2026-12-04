@@ -866,7 +866,11 @@ class VideoOverlay {
     this.toRotation,
     this.track,
     this.tag,
+    this.serif = false,
   });
+
+  /// Carattere con le grazie (Cormorant) invece di Poppins.
+  bool serif;
 
   OverlayKind kind;
   String text;
@@ -986,6 +990,7 @@ class VideoOverlay {
         'toRotation': toRotation,
         'track': track,
         'tag': tag,
+        'serif': serif,
       };
 
   factory VideoOverlay.fromJson(Map<String, dynamic> j) => VideoOverlay(
@@ -1009,6 +1014,7 @@ class VideoOverlay {
         toRotation: (j['toRotation'] as num?)?.toDouble(),
         track: (j['track'] as List?)?.map((e) => (e as num).toDouble()).toList(),
         tag: j['tag'] as String?,
+        serif: j['serif'] as bool? ?? false,
       );
 }
 

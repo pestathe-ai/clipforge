@@ -22,6 +22,22 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos, {L
   final caliber = TextEditingController();
   final endLine = TextEditingController();
   var aspect = AspectRatioPreset.portrait;
+  var style = SpotStyle.vintage;
+  final videoRoles = <ShotRole>[
+    for (var i = 0; i < videos.length; i++)
+      i == 0
+          ? ShotRole.hand
+          : (i == videos.length - 1 ? ShotRole.wrist : const [ShotRole.dial, ShotRole.caseback, ShotRole.crown][(i - 1) % 3]),
+  ];
+  const clipRoles = [
+    ShotRole.hand,
+    ShotRole.dial,
+    ShotRole.caseback,
+    ShotRole.crown,
+    ShotRole.strap,
+    ShotRole.hero,
+    ShotRole.wrist,
+  ];
 
   return showModalBottomSheet<SpotRequest>(
     context: context,
@@ -40,11 +56,19 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos, {L
               Text(
                 photos.isEmpty
                     ? 'Gratis, tutto sul telefono. La clip più lunga diventa la rivelazione finale.'
-                    : 'Gratis, tutto sul telefono. Indica cosa mostra ogni foto: '
-                        '"Intero" diventa l\'inquadratura finale, ritagliata su nero.',
+                    : 'Gratis, tutto sul telefono. Indica cosa mostra ogni foto.',
                 style: TextStyle(fontSize: 13, color: Colors.white60),
               ),
               const SizedBox(height: 12),
+              Text('Stile', style: Theme.of(ctx).textTheme.titleSmall),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, children: [
+                for (final s in SpotStyle.values)
+                  ChoiceChip(label: Text(s.label), selected: style == s, onSelected: (_) => setState(() => style = s)),
+              ]),
+              const SizedBox(height: 4),
+              Text(style.hint, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+              const SizedBox(height: 14),
               for (var i = 0; i < photos.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -79,23 +103,41 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos, {L
                 const SizedBox(height: 4),
                 Text('Clip video', style: Theme.of(ctx).textTheme.titleSmall),
                 const SizedBox(height: 6),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final v in videos)
-                    Container(
-                      width: 64,
-                      height: 84,
-                      decoration: BoxDecoration(color: const Color(0xFF26272D), borderRadius: BorderRadius.circular(8)),
-                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        const Icon(Icons.videocam_rounded, color: Colors.white70),
-                        const SizedBox(height: 4),
-                        Text('${(v.duration.inMilliseconds / 1000).toStringAsFixed(1)} s',
-                            style: const TextStyle(fontSize: 12, color: Colors.white70)),
-                      ]),
-                    ),
-                ]),
+                for (var i = 0; i < videos.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Container(
+                        width: 64,
+                        height: 84,
+                        decoration: BoxDecoration(color: const Color(0xFF26272D), borderRadius: BorderRadius.circular(8)),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          const Icon(Icons.videocam_rounded, color: Colors.white70),
+                          const SizedBox(height: 4),
+                          Text('${(videos[i].duration.inMilliseconds / 1000).toStringAsFixed(1)} s',
+                              style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                        ]),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Wrap(spacing: 6, runSpacing: 4, children: [
+                          for (final r in clipRoles)
+                            ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(r.label, style: const TextStyle(fontSize: 12)),
+                              selected: videoRoles[i] == r,
+                              onSelected: (_) => setState(() => videoRoles[i] = r),
+                            ),
+                        ]),
+                      ),
+                    ]),
+                  ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Di ogni clip uso il tratto centrale, rallentato e senza audio, alternato alle foto.',
+                Text(
+                  style == SpotStyle.vintage
+                      ? 'Indica cosa mostra ogni clip: il racconto va dalla presentazione in mano ai dettagli, '
+                          'e si chiude al polso.'
+                      : 'Di ogni clip uso il tratto centrale, rallentato e senza audio, alternato alle foto.',
                   style: TextStyle(fontSize: 12, color: Colors.white54),
                 ),
                 const SizedBox(height: 14),
@@ -160,6 +202,8 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos, {L
                     SpotRequest(
                       photos: [for (var i = 0; i < photos.length; i++) (photos[i], roles[i])],
                       videos: videos,
+                      videoRoles: videoRoles,
+                      style: style,
                       brand: brand.text,
                       model: model.text,
                       year: year.text,

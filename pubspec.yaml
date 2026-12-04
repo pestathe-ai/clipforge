@@ -1,7 +1,7 @@
 name: clipforge
 description: D. Clip maker Lab, editor video in stile CapCut (Dom Studio), scritto in Flutter con FFmpeg.
 publish_to: "none"
-version: 0.9.0+9
+version: 0.10.0+10
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -46,6 +46,7 @@ flutter:
   assets:
     - assets/fonts/Poppins-Bold.ttf
     - assets/fonts/Sora.ttf
+    - assets/fonts/Cormorant.ttf
   fonts:
     - family: Poppins
       fonts:
@@ -54,3 +55,6 @@ flutter:
     - family: Sora
       fonts:
         - asset: assets/fonts/Sora.ttf
+    - family: Cormorant
+      fonts:
+        - asset: assets/fonts/Cormorant.ttf
