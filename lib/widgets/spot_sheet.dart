@@ -6,8 +6,9 @@ import '../models/project.dart';
 import '../services/ai_spot_service.dart' show ShotRole;
 import '../services/spot_service.dart';
 
-/// Opzioni dello spot gratuito: cosa mostra ogni foto, marchio, formato.
-Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos) {
+/// Opzioni dello spot gratuito: cosa mostra ogni foto, clip video,
+/// scheda del pezzo (marchio, modello, anno, calibro), formato.
+Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos, {List<SpotVideo> videos = const []}) {
   final roles = <ShotRole>[
     for (var i = 0; i < photos.length; i++)
       i == 0
@@ -16,6 +17,9 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos) {
               [(i - 1) % 6],
   ];
   final brand = TextEditingController();
+  final model = TextEditingController();
+  final year = TextEditingController();
+  final caliber = TextEditingController();
   final endLine = TextEditingController();
   var aspect = AspectRatioPreset.portrait;
 
@@ -33,9 +37,11 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos) {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Spot prodotto', style: Theme.of(ctx).textTheme.titleLarge),
               const SizedBox(height: 4),
-              const Text(
-                'Gratis, tutto sul telefono. Indica cosa mostra ogni foto: '
-                '"Intero" diventa l\'inquadratura finale, ritagliata su nero.',
+              Text(
+                photos.isEmpty
+                    ? 'Gratis, tutto sul telefono. La clip più lunga diventa la rivelazione finale.'
+                    : 'Gratis, tutto sul telefono. Indica cosa mostra ogni foto: '
+                        '"Intero" diventa l\'inquadratura finale, ritagliata su nero.',
                 style: TextStyle(fontSize: 13, color: Colors.white60),
               ),
               const SizedBox(height: 12),
@@ -69,9 +75,64 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos) {
                     ),
                   ]),
                 ),
+              if (videos.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('Clip video', style: Theme.of(ctx).textTheme.titleSmall),
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final v in videos)
+                    Container(
+                      width: 64,
+                      height: 84,
+                      decoration: BoxDecoration(color: const Color(0xFF26272D), borderRadius: BorderRadius.circular(8)),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        const Icon(Icons.videocam_rounded, color: Colors.white70),
+                        const SizedBox(height: 4),
+                        Text('${(v.duration.inMilliseconds / 1000).toStringAsFixed(1)} s',
+                            style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                      ]),
+                    ),
+                ]),
+                const SizedBox(height: 6),
+                const Text(
+                  'Di ogni clip uso il tratto centrale, rallentato e senza audio, alternato alle foto.',
+                  style: TextStyle(fontSize: 12, color: Colors.white54),
+                ),
+                const SizedBox(height: 14),
+              ],
+              Text('Scheda del pezzo', style: Theme.of(ctx).textTheme.titleSmall),
+              const SizedBox(height: 8),
               TextField(
                 controller: brand,
                 decoration: const InputDecoration(labelText: 'Marchio (es. Bulova)', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: model,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Modello (es. Seamaster 300)', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: year,
+                    keyboardType: TextInputType.text,
+                    decoration: const InputDecoration(labelText: 'Anno (es. 1962)', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: caliber,
+                    decoration: const InputDecoration(labelText: 'Calibro (es. 552)', border: OutlineInputBorder()),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              const Text(
+                'Modello, anno e calibro compaiono in sovrimpressione quando appare l\'orologio intero.',
+                style: TextStyle(fontSize: 12, color: Colors.white54),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -86,7 +147,7 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos) {
               ]),
               const SizedBox(height: 8),
               const Text(
-                'Consiglio: foto nitide, da vicino, con poca luce sullo sfondo. '
+                'Consiglio: foto e clip nitide, da vicino, con poca luce sullo sfondo. '
                 'La prima volta il telefono scarica il modello di ritaglio di Google (gratuito).',
                 style: TextStyle(fontSize: 12, color: Colors.white54),
               ),
@@ -98,7 +159,11 @@ Future<SpotRequest?> showSpotSheet(BuildContext context, List<String> photos) {
                     ctx,
                     SpotRequest(
                       photos: [for (var i = 0; i < photos.length; i++) (photos[i], roles[i])],
+                      videos: videos,
                       brand: brand.text,
+                      model: model.text,
+                      year: year.text,
+                      caliber: caliber.text,
                       endLine: endLine.text,
                       aspect: aspect,
                     ),

@@ -57,6 +57,14 @@ Flutter e usa FFmpeg per l'esportazione.
 
 - **Spot prodotto gratuito, rifatto in stile pubblicità di lusso**: funziona sul telefono, senza internet e senza costi. Le macro sono in low-key (lo sfondo va al nero e brillano metallo e oro). L'orologio intero viene ritagliato su nero con ML Kit Subject Segmentation (solo Android; il modello si scarica una volta). La camera si muove lenta e a velocità costante, i tagli sono secchi, i riflessi scorrono solo sul metallo e l'orologio emerge dal buio. In chiusura c'è il marchio, e la colonna sonora è generata sui tagli (ticchettio, salita, colpi bassi).
 
+### Novità v0.9
+
+- **Nuovo nome: D. Clip maker Lab**, con l'icona della famiglia D. di Dom Studio. Il pacchetto interno non cambia, quindi l'aggiornamento si installa sopra la versione precedente.
+- **Spot prodotto con clip video**: oltre alle foto puoi scegliere fino a 6 clip girate col telefono (polso che ruota, lancetta dei secondi, corona che si carica). Di ogni clip l'app usa il tratto centrale, evitando inizio e fine dove di solito la mano entra o trema, lo rallenta a 0,7×, toglie l'audio e applica lo stesso colore da pubblicità delle foto. Le clip si alternano alle macro, a tempo con la colonna sonora. Funziona anche con le sole clip, senza foto: la più lunga diventa la rivelazione finale.
+- **Scheda del pezzo**: oltre al marchio puoi inserire modello, anno e calibro, che compaiono in sovrimpressione quando appare l'orologio intero.
+
+Limiti: il "tratto migliore" di una clip è scelto per posizione (la parte centrale), non analizzando cosa succede nel video.
+
 ## Avvio rapido
 
 Ti servono Flutter 3.27 o più recente, Android Studio e/o Xcode (per iOS

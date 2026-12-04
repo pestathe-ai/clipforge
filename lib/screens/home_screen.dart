@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../models/project.dart';
 import '../services/ai_spot_service.dart';
@@ -92,12 +93,32 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  static const _imageExt = {'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.bmp', '.gif'};
+
   Future<void> _createSpot() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: true);
-    final paths = res?.files.map((f) => f.path).whereType<String>().toList() ?? const <String>[];
-    if (paths.isEmpty || !mounted) return;
-    if (paths.length > 8) paths.removeRange(8, paths.length);
-    final options = await showSpotSheet(context, paths);
+    final res = await FilePicker.platform.pickFiles(type: FileType.media, allowMultiple: true);
+    final all = res?.files.map((f) => f.path).whereType<String>().toList() ?? const <String>[];
+    if (all.isEmpty || !mounted) return;
+    final paths = all.where((f) => _imageExt.contains(p.extension(f).toLowerCase())).take(8).toList();
+    final videos = <SpotVideo>[];
+    final ffmpeg = FFmpegService();
+    for (final f in all.where((f) => !_imageExt.contains(p.extension(f).toLowerCase())).take(6)) {
+      try {
+        final info = await ffmpeg.probe(f);
+        if (!info.hasVideo || info.duration <= Duration.zero) continue;
+        videos.add(SpotVideo(
+            path: f, duration: info.duration, width: info.width, height: info.height, hasAudio: info.hasAudio));
+      } catch (_) {
+        // File non leggibile: lo salto.
+      }
+    }
+    if (!mounted) return;
+    if (paths.isEmpty && videos.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Scegli almeno una foto o una clip video')));
+      return;
+    }
+    final options = await showSpotSheet(context, paths, videos: videos);
     if (options == null || !mounted) return;
     final phase = ValueNotifier<(String, double)>(('Preparo…', 0));
     showDialog<void>(
@@ -221,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text('Spot prodotto', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                     SizedBox(width: 8),
                     Flexible(
-                      child: Text('gratis, dalle tue foto',
+                      child: Text('gratis, da foto e video',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12, color: Colors.white54)),

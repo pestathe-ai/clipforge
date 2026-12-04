@@ -247,6 +247,25 @@ void main() {
     expect(graph, contains('[ga0][gb0]'));
   });
 
+  test('spot con clip video: tratto scelto e scheda del pezzo', () {
+    // Clip lunga 10 s: 1,6 s a video a 0,7× = 1,12 s di girato, al centro.
+    final (a, b) = spotVideoSegment(const Duration(seconds: 10), 0.5, 1.6);
+    expect((b - a).inMilliseconds, closeTo(1120, 2));
+    expect(a.inMilliseconds, greaterThan(600));
+    expect(b.inMilliseconds, lessThan(9400));
+    // Verso la fine non oltrepassa il margine finale.
+    final (_, e2) = spotVideoSegment(const Duration(seconds: 10), 1.0, 3.6);
+    expect(e2.inMilliseconds, lessThanOrEqualTo(9400));
+    // Clip molto corta: usa tutta la parte centrale disponibile.
+    final (s3, e3) = spotVideoSegment(const Duration(milliseconds: 1500), 0.5, 3.0);
+    expect(s3, greaterThan(Duration.zero));
+    expect(e3, lessThan(const Duration(milliseconds: 1500)));
+
+    final r = SpotRequest(photos: const [], brand: 'Omega', model: 'Seamaster', year: '1962', caliber: 'cal. 552');
+    expect(r.detailsLine, '1962  ·  CAL. 552');
+    expect(SpotRequest(photos: const [], brand: '').detailsLine, '');
+  });
+
   test('progetto vuoto lancia un errore', () {
     expect(() => ExportCommand(project: Project(), outputPath: '/o.mp4').build(), throwsStateError);
   });
@@ -393,5 +412,65 @@ void main() {
       File('$dir/expected_${bg.name}.txt')
           .writeAsStringSync((p.totalDuration.inMicroseconds / 1e6).toStringAsFixed(3));
     }
+
+    // Spot con clip video (come le monta lo spot prodotto): rallentate, mute,
+    // colore da pubblicità, ingrandite, alternate a foto e nero.
+    final spot = Project(aspect: AspectRatioPreset.portrait)
+      ..background = CanvasBackground.black
+      ..fps = 30;
+    final black = VideoClip.image('$dir/photo.jpg', duration: const Duration(milliseconds: 800))
+      ..effect = ClipEffect.none
+      ..transition = TransitionType.fadeBlack
+      ..transitionDuration = const Duration(milliseconds: 350);
+    VideoClip vid(String f, double at, double secs, {double zoom = 1.0, bool fade = false}) {
+      final (a, b) = spotVideoSegment(const Duration(seconds: 4), at, secs);
+      return VideoClip(
+        path: '$dir/$f',
+        sourceDuration: const Duration(seconds: 4),
+        hasAudio: false,
+        volume: 0,
+        trimStart: a,
+        trimEnd: b,
+        speed: spotVideoSpeed,
+        width: f == 'a.mp4' ? 1280 : 720,
+        height: f == 'a.mp4' ? 720 : 1280,
+        effect: ClipEffect.spotlight,
+        adjust: const ColorAdjust(brightness: -0.04, contrast: 1.25, saturation: 0.85, sharpen: 0.4),
+        cropZoom: zoom,
+        transition: fade ? TransitionType.fadeBlack : TransitionType.none,
+        transitionDuration: const Duration(milliseconds: 450),
+      );
+    }
+
+    spot.clips.addAll([
+      black,
+      VideoClip.image('$dir/photo.jpg', duration: const Duration(seconds: 2))
+        ..width = 800
+        ..height = 600
+        ..effect = ClipEffect.glint,
+      vid('a.mp4', 0.5, 1.6),
+      vid('b.mp4', 0.3, 1.6, zoom: 1.4),
+      vid('a.mp4', 0.65, 3.6),
+      vid('b.mp4', 0.9, 1.9, zoom: 1.3, fade: true),
+      VideoClip.image('$dir/photo.jpg', duration: const Duration(seconds: 3))..effect = ClipEffect.none,
+    ]);
+    spot.audios.add(AudioItem(path: '$dir/m.mp3', start: Duration.zero, duration: const Duration(seconds: 3),
+        isVoice: false));
+    final titles = [
+      VideoOverlay(kind: OverlayKind.text, text: 'S E A M A S T E R', start: const Duration(seconds: 6),
+          end: const Duration(seconds: 9), fontSize: 42, outline: false, cy: 0.84),
+      VideoOverlay(kind: OverlayKind.text, text: '1962  ·  CAL. 552', start: const Duration(milliseconds: 6500),
+          end: const Duration(seconds: 9), fontSize: 26, outline: false, cy: 0.885),
+    ];
+    spot.overlays.addAll(titles);
+    final spotArgs = ExportCommand(
+      project: spot,
+      outputPath: '$dir/out_spotvideo.mp4',
+      overlays: [for (final o in titles) RenderedOverlay(o, '$dir/ov.png', 300, 100)],
+      preset: 'ultrafast',
+    ).build();
+    File('$dir/args_spotvideo.json').writeAsStringSync(jsonEncode(spotArgs));
+    File('$dir/expected_spotvideo.txt')
+        .writeAsStringSync((spot.totalDuration.inMicroseconds / 1e6).toStringAsFixed(3));
   });
 }

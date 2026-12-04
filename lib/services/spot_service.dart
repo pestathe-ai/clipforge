@@ -16,18 +16,71 @@ import 'photo_analysis.dart';
 
 export 'photo_analysis.dart' show analyzePhoto;
 
-/// Richiesta per lo spot gratuito (solo foto, tutto sul telefono).
+/// Una clip video girata col telefono (polso che ruota, lancetta, corona…).
+class SpotVideo {
+  const SpotVideo({
+    required this.path,
+    required this.duration,
+    this.width = 0,
+    this.height = 0,
+    this.hasAudio = false,
+  });
+  final String path;
+  final Duration duration;
+  final int width, height;
+  final bool hasAudio;
+}
+
+/// Richiesta per lo spot gratuito (foto e clip video, tutto sul telefono).
 class SpotRequest {
   SpotRequest({
     required this.photos,
     required this.brand,
+    this.videos = const [],
+    this.model = '',
+    this.year = '',
+    this.caliber = '',
     this.endLine = '',
     this.aspect = AspectRatioPreset.portrait,
   });
   final List<(String, ShotRole)> photos;
+  final List<SpotVideo> videos;
   final String brand;
+  final String model;
+  final String year;
+  final String caliber;
   final String endLine;
   final AspectRatioPreset aspect;
+
+  /// Riga sotto il modello: "1962 · CAL. 552".
+  String get detailsLine => [
+        if (year.trim().isNotEmpty) year.trim(),
+        if (caliber.trim().isNotEmpty) 'CAL. ${caliber.trim().toUpperCase().replaceFirst(RegExp(r'^CAL\.?\s*'), '')}',
+      ].join('  ·  ');
+}
+
+/// Rallentamento delle clip video nello spot (0,7× = movimento più morbido).
+const spotVideoSpeed = 0.7;
+
+/// Sceglie il tratto di una clip da usare: lungo [outSecs] secondi a video
+/// (cioè [outSecs] × [speed] secondi di girato), centrato intorno alla
+/// frazione [at] della clip ed evitando l'inizio e la fine (dove di solito
+/// la mano entra, esce o trema). Restituisce (inizio, fine) nel file.
+(Duration, Duration) spotVideoSegment(Duration source, double at, double outSecs, {double speed = spotVideoSpeed}) {
+  final total = source.inMicroseconds / 1e6;
+  final margin = math.min(0.6, total * 0.12);
+  final lo = margin, hi = total - margin;
+  final usable = math.max(0.0, hi - lo);
+  final want = outSecs * speed;
+  Duration d(double s) => Duration(microseconds: (s * 1e6).round());
+  if (usable <= want) {
+    // Clip corta: si usa tutto il tratto centrale disponibile.
+    if (usable < 0.3) return (Duration.zero, source);
+    return (d(lo), d(hi));
+  }
+  final centre = lo + usable * at.clamp(0.0, 1.0);
+  final start = (centre - want / 2).clamp(lo, hi - want);
+  return (d(start), d(start + want));
 }
 
 class _Still {
@@ -55,9 +108,10 @@ class SpotService {
     final stills = <_Still>[];
     var heroIndex = r.photos.indexWhere((e) => e.$2 == ShotRole.hero);
     if (heroIndex < 0) heroIndex = 0;
+    final steps = r.photos.length + r.videos.length + 2;
     for (var i = 0; i < r.photos.length; i++) {
       final (path, role) = r.photos[i];
-      onProgress?.call('Preparo la foto ${i + 1} di ${r.photos.length}', i / (r.photos.length + 2));
+      onProgress?.call('Preparo la foto ${i + 1} di ${r.photos.length}', i / steps);
       if (i == heroIndex) {
         final cut = await _cutout(path, p.join(dir.path, 'hero.png'), aspect);
         if (cut != null) {
@@ -67,9 +121,19 @@ class SpotService {
       }
       stills.add(await _lowKey(path, p.join(dir.path, 'foto_$i.png'), i == heroIndex ? ShotRole.hero : role));
     }
-    final hero = stills.firstWhere((s) => s.role == ShotRole.hero, orElse: () => stills.first);
-    final macros = stills.where((s) => !identical(s, hero)).toList()
-      ..sort((a, b) => _order(a.role).compareTo(_order(b.role)));
+
+    // 1b) Copia le clip video nel progetto (i file scelti possono sparire dalla cache).
+    final videos = <SpotVideo>[];
+    for (var i = 0; i < r.videos.length; i++) {
+      final v = r.videos[i];
+      onProgress?.call('Preparo la clip ${i + 1} di ${r.videos.length}', (r.photos.length + i) / steps);
+      final dest = p.join(dir.path, 'clip_$i${p.extension(v.path).toLowerCase()}');
+      await File(v.path).copy(dest);
+      videos.add(SpotVideo(path: dest, duration: v.duration, width: v.width, height: v.height, hasAudio: v.hasAudio));
+    }
+    if (stills.isEmpty && videos.isEmpty) {
+      throw StateError('Scegli almeno una foto o una clip video');
+    }
 
     onProgress?.call('Monto lo spot', 0.85);
     final black = await _solid(p.join(dir.path, 'nero.png'));
@@ -77,49 +141,138 @@ class SpotService {
       ..background = CanvasBackground.black
       ..fps = 30;
 
+    Duration ms(double secs) => Duration(milliseconds: (secs * 1000).round());
+
     void add(String path, int w, int h, double secs, KenBurns? kb,
         {ClipEffect effect = ClipEffect.spotlight, TransitionType tr = TransitionType.none, double trSecs = 0.45}) {
-      project.clips.add(VideoClip.image(path, duration: Duration(milliseconds: (secs * 1000).round()))
+      project.clips.add(VideoClip.image(path, duration: ms(secs))
         ..width = w
         ..height = h
         ..motion = kb
         ..effect = effect
         ..transition = tr
-        ..transitionDuration = Duration(milliseconds: (trSecs * 1000).round()));
+        ..transitionDuration = ms(trSecs));
     }
 
-    // Frammenti macro: se le foto sono poche, si usano più zone della stessa foto.
-    final fragments = <(_Still, Offset, Offset, double)>[]; // foto, centro, spostamento, ingrandimento
-    final sources = macros.isEmpty ? [hero] : macros;
-    const spots = [Offset(0.5, 0.5), Offset(0.38, 0.42), Offset(0.62, 0.58), Offset(0.45, 0.62)];
-    const moves = [Offset(-0.06, 0), Offset(0.06, -0.03), Offset(0, -0.06), Offset(0.05, 0.04)];
-    for (var k = 0; fragments.length < 5; k++) {
-      final s = sources[k % sources.length];
-      final round = k ~/ sources.length;
-      final base = s.role == ShotRole.crown ? const Offset(0.5, 0.6) : spots[round % spots.length];
-      fragments.add((s, base, moves[k % moves.length], round == 0 ? 1.0 : 0.72));
-      if (k > 12) break;
+    // Clip video: tratto scelto, rallentato, senza audio (c'è la colonna sonora),
+    // con un colore da pubblicità (contrasto alto, poca saturazione).
+    void addVideo(SpotVideo v, double at, double secs,
+        {double zoom = 1.0, TransitionType tr = TransitionType.none, double trSecs = 0.45}) {
+      final (from, to) = spotVideoSegment(v.duration, at, secs);
+      project.clips.add(VideoClip(
+        path: v.path,
+        sourceDuration: v.duration,
+        hasAudio: false,
+        volume: 0,
+        trimStart: from,
+        trimEnd: to,
+        speed: spotVideoSpeed,
+        width: v.width,
+        height: v.height,
+        effect: ClipEffect.spotlight,
+        adjust: const ColorAdjust(brightness: -0.04, contrast: 1.25, saturation: 0.85, sharpen: 0.4),
+        cropZoom: zoom,
+        transition: tr,
+        transitionDuration: ms(trSecs),
+      ));
     }
 
-    // Apertura: dal buio sul primo dettaglio.
+    // Apertura: dal buio.
     add(black, 16, 16, 0.8, null, effect: ClipEffect.none, tr: TransitionType.fadeBlack, trSecs: 0.35);
-    final (s0, c0, m0, z0) = fragments.first;
-    add(s0.path, s0.w, s0.h, 2.0, _move(s0, aspect, c0, m0, z0, 0.93), effect: ClipEffect.glint);
-    // Frammenti a tempo (tagli secchi).
-    for (final (s, c, m, z) in fragments.skip(1).take(4)) {
-      add(s.path, s.w, s.h, 0.75, _move(s, aspect, c, m, z, 0.95),
-          effect: identical(s, fragments[2].$1) ? ClipEffect.glint : ClipEffect.spotlight);
+    final int blackIdx, heroIdx;
+
+    if (stills.isNotEmpty) {
+      final hero = stills.firstWhere((s) => s.role == ShotRole.hero, orElse: () => stills.first);
+      final macros = stills.where((s) => !identical(s, hero)).toList()
+        ..sort((a, b) => _order(a.role).compareTo(_order(b.role)));
+
+      // Frammenti macro: se le foto sono poche, si usano più zone della stessa foto.
+      final fragments = <(_Still, Offset, Offset, double)>[]; // foto, centro, spostamento, ingrandimento
+      final sources = macros.isEmpty ? [hero] : macros;
+      const spots = [Offset(0.5, 0.5), Offset(0.38, 0.42), Offset(0.62, 0.58), Offset(0.45, 0.62)];
+      const moves = [Offset(-0.06, 0), Offset(0.06, -0.03), Offset(0, -0.06), Offset(0.05, 0.04)];
+      for (var k = 0; fragments.length < 5; k++) {
+        final s = sources[k % sources.length];
+        final round = k ~/ sources.length;
+        final base = s.role == ShotRole.crown ? const Offset(0.5, 0.6) : spots[round % spots.length];
+        fragments.add((s, base, moves[k % moves.length], round == 0 ? 1.0 : 0.72));
+        if (k > 12) break;
+      }
+
+      final (s0, c0, m0, z0) = fragments.first;
+      add(s0.path, s0.w, s0.h, 2.0, _move(s0, aspect, c0, m0, z0, 0.93), effect: ClipEffect.glint);
+      // Frammenti a tempo (tagli secchi), alternati alle clip video.
+      var vi = 0;
+      for (final (s, c, m, z) in fragments.skip(1).take(4)) {
+        add(s.path, s.w, s.h, 0.75, _move(s, aspect, c, m, z, 0.95),
+            effect: identical(s, fragments[2 % fragments.length].$1) ? ClipEffect.glint : ClipEffect.spotlight);
+        if (vi < videos.length) addVideo(videos[vi++], 0.5, 1.6);
+      }
+      while (vi < videos.length) {
+        addVideo(videos[vi++], 0.5, 1.6);
+      }
+      // Respiro al nero, poi l'orologio intero emerge dal buio.
+      blackIdx = project.clips.length;
+      add(black, 16, 16, 1.0, null, effect: ClipEffect.none, tr: TransitionType.fadeBlack, trSecs: 0.45);
+      heroIdx = project.clips.length;
+      add(hero.path, hero.w, hero.h, 4.6, _heroMove(hero, aspect, push: 0.9), effect: ClipEffect.glint);
+      add(hero.path, hero.w, hero.h, 1.9, _heroClose(hero, aspect), effect: ClipEffect.glint,
+          tr: TransitionType.fadeBlack, trSecs: 0.5);
+    } else {
+      // Solo clip video: la più lunga fa da rivelazione finale.
+      final hero = videos.reduce((a, b) => b.duration > a.duration ? b : a);
+      final others = videos.where((v) => !identical(v, hero)).toList();
+      addVideo(others.isEmpty ? hero : others.first, 0.3, 2.0);
+      for (final v in others.skip(1)) {
+        addVideo(v, 0.5, 1.6);
+      }
+      if (others.length < 2) addVideo(hero, 0.15, 1.2, zoom: 1.4);
+      blackIdx = project.clips.length;
+      add(black, 16, 16, 1.0, null, effect: ClipEffect.none, tr: TransitionType.fadeBlack, trSecs: 0.45);
+      heroIdx = project.clips.length;
+      addVideo(hero, 0.65, 3.6);
+      addVideo(hero, 0.9, 1.9, zoom: 1.3, tr: TransitionType.fadeBlack, trSecs: 0.5);
     }
-    // Respiro al nero, poi l'orologio intero emerge dal buio.
-    add(black, 16, 16, 1.0, null, effect: ClipEffect.none, tr: TransitionType.fadeBlack, trSecs: 0.45);
-    add(hero.path, hero.w, hero.h, 4.6, _heroMove(hero, aspect, push: 0.9), effect: ClipEffect.glint);
-    add(hero.path, hero.w, hero.h, 1.9, _heroClose(hero, aspect), effect: ClipEffect.glint,
-        tr: TransitionType.fadeBlack, trSecs: 0.5);
     // Chiusura sul marchio.
     add(black, 16, 16, 3.0, null, effect: ClipEffect.none);
 
     final total = project.totalDuration;
     final endStart = project.startOf(project.clips.length - 1);
+    final heroStart = project.startOf(heroIdx);
+
+    // Scheda del pezzo durante la rivelazione: modello e, sotto, anno e calibro.
+    final model = r.model.trim().toUpperCase();
+    final details = r.detailsLine;
+    final titleEnd = endStart - const Duration(milliseconds: 150);
+    if (model.isNotEmpty) {
+      project.overlays.add(VideoOverlay(
+        kind: OverlayKind.text,
+        text: model.length <= 14 ? model.split('').join(' ') : model,
+        start: heroStart + const Duration(milliseconds: 900),
+        end: titleEnd,
+        color: const Color(0xFFE9EBEE),
+        fontSize: 42,
+        outline: false,
+        cy: details.isEmpty ? 0.86 : 0.84,
+        animIn: AnimIn.fade,
+        animOut: AnimOut.fade,
+      ));
+    }
+    if (details.isNotEmpty) {
+      project.overlays.add(VideoOverlay(
+        kind: OverlayKind.text,
+        text: details,
+        start: heroStart + const Duration(milliseconds: 1400),
+        end: titleEnd,
+        color: const Color(0xFFD9B97A),
+        fontSize: 26,
+        outline: false,
+        cy: model.isEmpty ? 0.86 : 0.885,
+        animIn: AnimIn.fade,
+        animOut: AnimOut.fade,
+      ));
+    }
+
     final brand = r.brand.trim().toUpperCase();
     if (brand.isNotEmpty) {
       project.overlays.add(VideoOverlay(
@@ -154,11 +307,11 @@ class SpotService {
     onProgress?.call('Creo il sonoro', 0.95);
     final cuts = [for (var i = 0; i < project.clips.length; i++) project.startOf(i).inMicroseconds / 1e6];
     final wav = p.join(dir.path, 'sonoro.wav');
-    final heroCut = cuts[cuts.length - 3];
-    final blackCut = cuts[cuts.length - 4];
+    final blackCut = cuts[blackIdx];
+    final heroCut = cuts[heroIdx];
     final endCut = cuts.last;
     final totalS = total.inMicroseconds / 1e6;
-    final macroCuts = cuts.sublist(2, cuts.length - 4);
+    final macroCuts = cuts.sublist(2, blackIdx);
     await Isolate.run(() => writeSpotSoundtrack(wav, totalS, macroCuts, blackCut, heroCut, endCut));
     project.audios.add(AudioItem(path: wav, start: Duration.zero, duration: total, isVoice: false));
 
