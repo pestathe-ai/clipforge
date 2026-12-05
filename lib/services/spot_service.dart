@@ -134,7 +134,7 @@ const _derivedMacros = [ShotRole.crown, ShotRole.dial, ShotRole.logo, ShotRole.c
 }) {
   final baseW = math.min(srcW.toDouble(), srcH * outAspect);
   final baseH = math.min(srcH.toDouble(), srcW / outAspect);
-  final z = (math.min(baseW, baseH) / math.max(1.0, side)).clamp(1.0, math.max(1.0, maxZoom));
+  final z = (math.min(baseW, baseH) / math.max(1.0, side)).clamp(1.0, math.max(1.0, maxZoom)).toDouble();
   final ww = baseW / z, wh = baseH / z;
   double off(double t, double win, double full) {
     if (full - win < 1) return 0;
@@ -148,7 +148,7 @@ const _derivedMacros = [ShotRole.crown, ShotRole.dial, ShotRole.logo, ShotRole.c
 /// Ingrandimento massimo di una clip senza perdere troppa nitidezza (il
 /// video finale è largo 1080 px): 1080p → 1,6×, 4K → 3×.
 double videoMaxZoom(int w, int h) =>
-    w <= 0 || h <= 0 ? 1.5 : (math.min(w, h) / 1080 * 1.6).clamp(1.0, 3.0);
+    w <= 0 || h <= 0 ? 1.5 : (math.min(w, h) / 1080 * 1.6).clamp(1.0, 3.0).toDouble();
 
 /// Ordine del racconto: presentazione in mano, intero, dettagli, polso.
 int vintageOrder(ShotRole r) => switch (r) {
