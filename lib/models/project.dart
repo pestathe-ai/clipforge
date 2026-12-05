@@ -149,6 +149,7 @@ class VideoClip {
     this.cropZoom = 1.0,
     this.cropX = 0.0,
     this.cropY = 0.0,
+    this.cropFill = false,
     this.fadeIn = Duration.zero,
     this.fadeOut = Duration.zero,
     this.bgMask,
@@ -214,6 +215,10 @@ class VideoClip {
   double cropZoom;
   double cropX;
   double cropY;
+
+  /// Ritaglio con le proporzioni del video finale (riempie il quadro), invece
+  /// che con quelle della clip.
+  bool cropFill;
 
   /// Dissolvenze dell'audio della clip.
   Duration fadeIn;
@@ -319,6 +324,7 @@ class VideoClip {
         'cropZoom': cropZoom,
         'cropX': cropX,
         'cropY': cropY,
+        'cropFill': cropFill,
         'fadeIn': fadeIn.inMicroseconds,
         'fadeOut': fadeOut.inMicroseconds,
         'bgMask': bgMask,
@@ -355,6 +361,7 @@ class VideoClip {
         cropZoom: (j['cropZoom'] as num?)?.toDouble() ?? 1.0,
         cropX: (j['cropX'] as num?)?.toDouble() ?? 0.0,
         cropY: (j['cropY'] as num?)?.toDouble() ?? 0.0,
+        cropFill: j['cropFill'] as bool? ?? false,
         fadeIn: Duration(microseconds: (j['fadeIn'] as int?) ?? 0),
         fadeOut: Duration(microseconds: (j['fadeOut'] as int?) ?? 0),
         bgMask: j['bgMask'] as String?,

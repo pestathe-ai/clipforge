@@ -107,3 +107,121 @@ List<double> analyzePhoto(Uint8List rgba, int w, int h) {
   }
   return out;
 }
+
+/// Dove si trova l'orologio in un fotogramma (pixel dell'immagine analizzata).
+class WatchFocus {
+  const WatchFocus({
+    required this.w,
+    required this.h,
+    required this.cx,
+    required this.cy,
+    required this.head,
+    required this.crownX,
+    required this.crownY,
+  });
+
+  /// Dimensioni dell'immagine analizzata.
+  final int w, h;
+
+  /// Centro della cassa e suo lato (circa il diametro).
+  final double cx, cy, head;
+
+  /// Punto della corona (di solito alle 3).
+  final double crownX, crownY;
+
+  /// Stesso punto in un'immagine di dimensioni [tw]×[th].
+  WatchFocus scaled(int tw, int th) {
+    final kx = tw / w, ky = th / h, k = math.min(kx, ky);
+    return WatchFocus(
+        w: tw, h: th, cx: cx * kx, cy: cy * ky, head: head * k, crownX: crownX * kx, crownY: crownY * ky);
+  }
+}
+
+/// Trova la cassa dell'orologio cercando la zona più nitida e ricca di
+/// dettagli (indici, lancette, lunetta): nei video di orologi lo sfondo è
+/// sfocato e il quadrante è a fuoco. La corona è il punto più a destra della
+/// stessa zona, all'altezza del centro. Funzione pura (testabile).
+WatchFocus watchFocus(Uint8List rgba, int w, int h) {
+  final n = w * h;
+  final gray = Float64List(n);
+  for (var i = 0; i < n; i++) {
+    gray[i] = 0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2];
+  }
+  // Nitidezza: gradiente centrale.
+  final c = math.max(4, math.min(w, h) ~/ 24);
+  final gw = math.max(1, w ~/ c), gh = math.max(1, h ~/ c);
+  final cell = Float64List(gw * gh);
+  for (var y = 1; y < math.min(h - 1, gh * c); y++) {
+    for (var x = 1; x < math.min(w - 1, gw * c); x++) {
+      final gx = gray[y * w + x + 1] - gray[y * w + x - 1];
+      final gy = gray[(y + 1) * w + x] - gray[(y - 1) * w + x];
+      cell[(y ~/ c) * gw + x ~/ c] += math.sqrt(gx * gx + gy * gy);
+    }
+  }
+  // Media 3×3 e leggera preferenza per il centro del quadro.
+  final sm = Float64List(gw * gh);
+  var best = -1.0;
+  var px = gw ~/ 2, py = gh ~/ 2;
+  for (var y = 0; y < gh; y++) {
+    for (var x = 0; x < gw; x++) {
+      var s = 0.0;
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          s += cell[(y + dy).clamp(0, gh - 1) * gw + (x + dx).clamp(0, gw - 1)];
+        }
+      }
+      final ox = (x + 0.5) / gw - 0.5, oy = (y + 0.5) / gh - 0.5;
+      final v = s / 9 * (1 - 1.4 * (ox * ox + oy * oy));
+      sm[y * gw + x] = v;
+      if (v > best) {
+        best = v;
+        px = x;
+        py = y;
+      }
+    }
+  }
+  // Zona connessa intorno al punto più nitido.
+  final thr = best * 0.38;
+  final inComp = List<bool>.filled(gw * gh, false);
+  final stack = <int>[py * gw + px];
+  inComp[py * gw + px] = true;
+  var x0 = px, x1 = px, y0 = py, y1 = py;
+  var sx = 0.0, sy = 0.0, sw = 0.0;
+  while (stack.isNotEmpty) {
+    final i = stack.removeLast();
+    final x = i % gw, y = i ~/ gw;
+    final wt = math.max(0.0, sm[i]);
+    sx += (x + 0.5) * wt;
+    sy += (y + 0.5) * wt;
+    sw += wt;
+    x0 = math.min(x0, x);
+    x1 = math.max(x1, x);
+    y0 = math.min(y0, y);
+    y1 = math.max(y1, y);
+    for (final (dx, dy) in const [(1, 0), (-1, 0), (0, 1), (0, -1)]) {
+      final xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
+      final j = yy * gw + xx;
+      if (!inComp[j] && sm[j] > thr) {
+        inComp[j] = true;
+        stack.add(j);
+      }
+    }
+  }
+  final cx = sw > 0 ? sx / sw * c : (px + 0.5) * c;
+  final cy = sw > 0 ? sy / sw * c : (py + 0.5) * c;
+  final head = math.max(math.min((x1 - x0 + 1) * c, (y1 - y0 + 1) * c).toDouble(), math.min(w, h) * 0.18);
+  // Corona: cella più a destra della zona, nella fascia del centro.
+  var rx = -1;
+  for (var y = y0; y <= y1; y++) {
+    if (((y + 0.5) * c - cy).abs() >= head * 0.3) continue;
+    for (var x = x1; x >= x0; x--) {
+      if (inComp[y * gw + x]) {
+        rx = math.max(rx, x);
+        break;
+      }
+    }
+  }
+  final crownX = rx < 0 ? cx + head * 0.5 : math.min((rx + 1) * c.toDouble(), cx + head * 0.75);
+  return WatchFocus(w: w, h: h, cx: cx, cy: cy, head: head, crownX: crownX, crownY: cy);
+}

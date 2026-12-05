@@ -12,9 +12,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/project.dart';
 import 'ai_spot_service.dart' show ShotRole;
+import 'ffmpeg_service.dart';
 import 'photo_analysis.dart';
 
-export 'photo_analysis.dart' show analyzePhoto;
+export 'photo_analysis.dart' show analyzePhoto, watchFocus, WatchFocus;
 
 /// Una clip video girata col telefono (polso che ruota, lancetta, corona…).
 class SpotVideo {
@@ -93,11 +94,61 @@ const vintageLook = ColorAdjust(brightness: 0.01, contrast: 1.12, saturation: 1.
 /// Un'inquadratura dello spot vintage: quale foto/clip, quanti secondi,
 /// e quale tratto (0…1) usare.
 class VintageShot {
-  const VintageShot(this.item, this.secs, this.at);
+  const VintageShot(this.item, this.secs, this.at, [this.focus]);
   final int item;
   final double secs;
   final double at;
+
+  /// Dettaglio su cui fare la macro (corona, quadrante, logo…), o null per
+  /// l'inquadratura piena.
+  final ShotRole? focus;
 }
+
+/// Ruoli che sono già un dettaglio dell'orologio.
+const macroRoles = {ShotRole.dial, ShotRole.logo, ShotRole.crown, ShotRole.caseback, ShotRole.strap};
+
+/// Macro ricavate da una ripresa intera (in mano, al polso…), a rotazione.
+const _derivedMacros = [ShotRole.crown, ShotRole.dial, ShotRole.logo, ShotRole.crown, ShotRole.strap];
+
+/// Zona da inquadrare per la macro [target]: centro e lato del quadrato da
+/// riempire (pixel dell'immagine di [f]). Null = inquadratura piena.
+(double, double, double)? macroArea(WatchFocus f, ShotRole? target) => switch (target) {
+      ShotRole.dial || ShotRole.caseback => (f.cx, f.cy, f.head * 1.15),
+      ShotRole.logo => (f.cx, f.cy - f.head * 0.17, f.head * 0.55),
+      ShotRole.crown => (f.crownX - f.head * 0.14, f.crownY, f.head * 0.45),
+      ShotRole.strap => (f.cx, f.cy + f.head * 0.8, f.head * 0.85),
+      _ => null,
+    };
+
+/// Ritaglio fisso di una clip video per la macro: ingrandimento e
+/// spostamento (-1…1) nel formato di [ExportCommand] con ritaglio "pieno".
+/// [maxZoom] dipende dalla risoluzione della clip (oltre si perde nitidezza).
+({double zoom, double x, double y}) videoMacroCrop({
+  required int srcW,
+  required int srcH,
+  required double outAspect,
+  required double tx,
+  required double ty,
+  required double side,
+  required double maxZoom,
+}) {
+  final baseW = math.min(srcW.toDouble(), srcH * outAspect);
+  final baseH = math.min(srcH.toDouble(), srcW / outAspect);
+  final z = (math.min(baseW, baseH) / math.max(1.0, side)).clamp(1.0, math.max(1.0, maxZoom));
+  final ww = baseW / z, wh = baseH / z;
+  double off(double t, double win, double full) {
+    if (full - win < 1) return 0;
+    final o = (t - win / 2).clamp(0.0, full - win);
+    return 2 * o / (full - win) - 1;
+  }
+
+  return (zoom: z, x: off(tx, ww, srcW.toDouble()), y: off(ty, wh, srcH.toDouble()));
+}
+
+/// Ingrandimento massimo di una clip senza perdere troppa nitidezza (il
+/// video finale è largo 1080 px): 1080p → 1,6×, 4K → 3×.
+double videoMaxZoom(int w, int h) =>
+    w <= 0 || h <= 0 ? 1.5 : (math.min(w, h) / 1080 * 1.6).clamp(1.0, 3.0);
 
 /// Ordine del racconto: presentazione in mano, intero, dettagli, polso.
 int vintageOrder(ShotRole r) => switch (r) {
@@ -136,12 +187,18 @@ List<VintageShot> planVintage(List<ShotRole> roles) {
   const long = 4 * vintageBeat, short = 2 * vintageBeat, end = 5 * vintageBeat;
   final shots = <VintageShot>[];
   final half = (core.length + 1) ~/ 2;
+  ShotRole? own(int i) => macroRoles.contains(roles[i]) ? roles[i] : null;
   for (var k = 0; k < core.length; k++) {
-    shots.add(VintageShot(core[k], k < half || core.length < 3 ? long : short, 0.4));
+    shots.add(VintageShot(core[k], k < half || core.length < 3 ? long : short, 0.4, own(core[k])));
   }
+  // Seconda metà: tagli veloci, tutti in macro. Le riprese intere diventano
+  // dettagli (corona, quadrante, logo…), a rotazione.
   var t = shots.fold<double>(0, (s, e) => s + e.secs);
-  for (var k = 0; t < 13.0 && k < core.length * 2; k++) {
-    shots.add(VintageShot(core[k % core.length], short, k < core.length ? 0.75 : 0.2));
+  var derived = 0;
+  for (var k = 0; (t < 13.0 || derived == 0) && k < math.max(4, core.length * 2); k++) {
+    final i = core[k % core.length];
+    final focus = own(i) ?? _derivedMacros[derived++ % _derivedMacros.length];
+    shots.add(VintageShot(i, short, k < core.length ? 0.75 : 0.2, focus));
     t += short;
   }
   shots.add(VintageShot(last, end, 0.55));
@@ -178,10 +235,13 @@ class _Still {
 }
 
 class _VItem {
-  _VItem(this.role, {this.still, this.video});
+  _VItem(this.role, {this.still, this.video, this.focus});
   final ShotRole role;
   final _Still? still;
   final SpotVideo? video;
+
+  /// Dove si trova l'orologio nella foto (pixel di [still]).
+  final WatchFocus? focus;
 }
 
 /// Spot in stile pubblicità di lusso costruito solo dalle foto:
@@ -437,7 +497,8 @@ class SpotService {
     for (var i = 0; i < r.photos.length; i++) {
       final (path, role) = r.photos[i];
       onProgress?.call('Preparo la foto ${i + 1} di ${r.photos.length}', i / steps);
-      items.add(_VItem(role, still: await _plain(path, p.join(dir.path, 'foto_$i.png'), role)));
+      final still = await _plain(path, p.join(dir.path, 'foto_$i.png'), role);
+      items.add(_VItem(role, still: still, focus: await _focusOf(path, still.w, still.h)));
     }
     for (var i = 0; i < r.videos.length; i++) {
       final v = r.videos[i];
@@ -460,7 +521,7 @@ class SpotService {
       final v = it.video;
       if (v != null) {
         final (from, to) = spotVideoSegment(v.duration, shot.at, shot.secs, speed: vintageVideoSpeed);
-        project.clips.add(VideoClip(
+        final clip = VideoClip(
           path: v.path,
           sourceDuration: v.duration,
           hasAudio: false,
@@ -472,17 +533,47 @@ class SpotService {
           height: v.height,
           effect: ClipEffect.vignette,
           adjust: vintageLook,
-          cropZoom: shot.at > 0.7 ? 1.25 : 1.0,
-        ));
+        );
+        // Macro: cerca l'orologio nel fotogramma a metà del tratto e ingrandisci
+        // sul dettaglio (corona, quadrante…), riempiendo il quadro.
+        if (shot.focus != null && v.width > 0 && v.height > 0) {
+          final mid = Duration(microseconds: ((to - from).inMicroseconds / vintageVideoSpeed / 2).round());
+          final f = await _videoFocus(clip, mid, p.join(dir.path, 'fuoco_${project.clips.length}.jpg'));
+          final area = f == null ? null : macroArea(f.scaled(v.width, v.height), shot.focus);
+          if (area != null) {
+            final (tx, ty, side) = area;
+            final crop = videoMacroCrop(
+                srcW: v.width,
+                srcH: v.height,
+                outAspect: aspect,
+                tx: tx,
+                ty: ty,
+                side: side,
+                maxZoom: videoMaxZoom(v.width, v.height));
+            clip
+              ..cropZoom = crop.zoom
+              ..cropX = crop.x
+              ..cropY = crop.y
+              ..cropFill = true;
+          }
+        }
+        project.clips.add(clip);
       } else {
         final s = it.still!;
-        // Primo passaggio: inquadratura piena; poi dettagli più stretti.
-        final detail = shot.at > 0.7 || shot.at < 0.3;
-        final c = shot.at > 0.7 ? const Offset(0.47, 0.44) : (shot.at < 0.3 ? const Offset(0.55, 0.58) : const Offset(0.5, 0.5));
+        final f = it.focus;
+        final area = f == null ? null : macroArea(f, shot.focus);
+        final KenBurns kb;
+        if (area != null) {
+          final (tx, ty, side) = area;
+          kb = _macroMove(s, aspect, tx, ty, side, shot.at < 0.5);
+        } else {
+          final c = f == null ? const Offset(0.5, 0.5) : Offset(f.cx / s.w, f.cy / s.h);
+          kb = _move(s, aspect, c, const Offset(0.02, -0.03), 1.0, 0.93);
+        }
         project.clips.add(VideoClip.image(s.path, duration: ms(shot.secs))
           ..width = s.w
           ..height = s.h
-          ..motion = _move(s, aspect, c, const Offset(0.02, -0.03), detail ? 0.7 : 1.0, 0.93)
+          ..motion = kb
           ..effect = ClipEffect.vignette
           ..adjust = vintageLook);
       }
@@ -534,11 +625,67 @@ class SpotService {
   /// Foto senza correzioni (il colore caldo lo fa l'esportazione), ridotta e
   /// raddrizzata secondo l'EXIF.
   Future<_Still> _plain(String src, String out, ShotRole role) async {
-    final img = await _decode(src);
+    // Più risoluzione dello stile "lusso": serve per le macro.
+    final img = await _decode(src, maxSide: 3600);
     final w = img.width, h = img.height;
     await _savePng(img, out);
     img.dispose();
     return _Still(out, w, h, role);
+  }
+
+  /// Cerca l'orologio in una foto (su una copia ridotta) e riporta il
+  /// risultato alle dimensioni [w]×[h].
+  Future<WatchFocus?> _focusOf(String path, int w, int h) async {
+    try {
+      final small = await _decode(path, maxSide: 360);
+      final sw = small.width, sh = small.height;
+      final data = await _rgba(small);
+      small.dispose();
+      final f = await Isolate.run(() => watchFocus(data, sw, sh));
+      return f.scaled(w, h);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Come [_focusOf], su un fotogramma della clip (tempo [local] della clip
+  /// nel montaggio). Risultato in pixel del fotogramma estratto.
+  Future<WatchFocus?> _videoFocus(VideoClip c, Duration local, String out) async {
+    try {
+      final jpg = await FFmpegService().frameAt(c, local, out);
+      if (jpg == null) return null;
+      final small = await _decode(jpg, maxSide: 360);
+      final sw = small.width, sh = small.height;
+      final data = await _rgba(small);
+      small.dispose();
+      return await Isolate.run(() => watchFocus(data, sw, sh));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Macro su una foto: finestra stretta intorno a ([tx], [ty]) larga circa
+  /// [side] pixel, con un lento avvicinamento. Ingrandimento massimo 1,6
+  /// volte i pixel reali.
+  KenBurns _macroMove(_Still s, double a, double tx, double ty, double side, bool driftRight) {
+    final win = _window(s, a, Offset(tx / s.w, ty / s.h));
+    final minSize = (1080 / 1.6) / win.width;
+    final want = side / math.min(win.width, win.height);
+    final s0 = math.max(want * 1.08, minSize).clamp(0.2, 1.0);
+    final s1 = math.max(want * 0.96, minSize).clamp(0.2, 1.0);
+    final rx = (tx - win.left) / win.width, ry = (ty - win.top) / win.height;
+    final d = driftRight ? 0.015 : -0.015;
+    ShotRect rect(double size, double dx) =>
+        ShotRect((rx + dx - size / 2).clamp(0.0, 1 - size), (ry - size / 2).clamp(0.0, 1 - size), size);
+    return KenBurns(
+      px: win.left / s.w,
+      py: win.top / s.h,
+      pw: win.width / s.w,
+      ph: win.height / s.h,
+      from: rect(s0, -d),
+      to: rect(s1, d),
+      linear: true,
+    );
   }
 
   // ───────────────────────── Inquadrature ─────────────────────────

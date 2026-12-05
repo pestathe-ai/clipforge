@@ -109,8 +109,11 @@ class ExportCommand {
         // Già alla dimensione giusta: niente adattamento né sfondo.
       } else if (c.hasCrop) {
         final z = c.cropZoom.toStringAsFixed(4);
-        chain.write(",crop=w='trunc(iw/$z/2)*2':h='trunc(ih/$z/2)*2'"
-            ":x='(iw-ow)*${(0.5 + c.cropX / 2).toStringAsFixed(4)}'"
+        final a = (w / ch).toStringAsFixed(5);
+        chain.write(c.cropFill
+            ? ",crop=w='trunc(min(iw,ih*$a)/$z/2)*2':h='trunc(min(ih,iw/$a)/$z/2)*2'"
+            : ",crop=w='trunc(iw/$z/2)*2':h='trunc(ih/$z/2)*2'");
+        chain.write(":x='(iw-ow)*${(0.5 + c.cropX / 2).toStringAsFixed(4)}'"
             ":y='(ih-oh)*${(0.5 + c.cropY / 2).toStringAsFixed(4)}'");
       }
       if (kb != null) {

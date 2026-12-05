@@ -57,6 +57,12 @@ Flutter e usa FFmpeg per l'esportazione.
 
 - **Spot prodotto gratuito, rifatto in stile pubblicità di lusso**: funziona sul telefono, senza internet e senza costi. Le macro sono in low-key (lo sfondo va al nero e brillano metallo e oro). L'orologio intero viene ritagliato su nero con ML Kit Subject Segmentation (solo Android; il modello si scarica una volta). La camera si muove lenta e a velocità costante, i tagli sono secchi, i riflessi scorrono solo sul metallo e l'orologio emerge dal buio. In chiusura c'è il marchio, e la colonna sonora è generata sui tagli (ticchettio, salita, colpi bassi).
 
+### Novità v0.11
+
+- **Macro vere nello stile Vintage caldo**: l'app cerca l'orologio in ogni foto e clip (la zona più nitida e ricca di dettagli, cioè la cassa) e la corona (il punto più a destra della cassa, all'altezza del centro), poi ingrandisce sul dettaglio: corona, quadrante, logo, cinturino. Nella seconda metà dello spot i tagli veloci sono tutti in macro, anche se hai girato solo riprese intere. Lo zoom sulle clip riempie il quadro e si ferma dove si perderebbe nitidezza (1,6× per i video 1080p, fino a 3× per i 4K); le foto si leggono a risoluzione più alta.
+
+Limiti: il rilevamento si basa sulla nitidezza. Se il bracciale è più dettagliato del quadrante, o lo sfondo è a fuoco, la macro può cadere nel punto sbagliato. La corona è cercata a destra della cassa (orologio dritto).
+
 ### Novità v0.10
 
 - **Spot prodotto, nuovo stile "Vintage caldo"** (ora predefinito), ispirato ai reel dei commercianti di orologi d'epoca: luce dorata e vignettatura invece del fondo nero, tagli secchi a tempo di musica (4 battute, poi 2 nella seconda metà), racconto dalla presentazione in mano ai dettagli fino al polso, una riga di testo in alto con marchio, modello e anno in un carattere con le grazie (Cormorant Garamond), colonna sonora calda con piano elettrico, spazzole e fruscio di vinile. Lo stile "Lusso nero" resta disponibile.

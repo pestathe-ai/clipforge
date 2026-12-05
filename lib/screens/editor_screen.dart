@@ -800,7 +800,8 @@ class _EditorScreenState extends State<EditorScreen> with SingleTickerProviderSt
         ..quarterTurns = c.quarterTurns
         ..cropZoom = c.cropZoom
         ..cropX = c.cropX
-        ..cropY = c.cropY;
+        ..cropY = c.cropY
+        ..cropFill = c.cropFill;
       _thumbs[jpg] = [jpg];
       final cut = c.sourceAt(local);
       const minLen = Duration(milliseconds: 200);

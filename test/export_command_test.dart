@@ -303,6 +303,61 @@ void main() {
     expect(r.videoRole(3), ShotRole.hand);
   });
 
+  test('spot vintage: macro su corona e quadrante', () {
+    // Le riprese intere diventano macro nella parte veloce.
+    final plan = planVintage(const [ShotRole.hand, ShotRole.hand, ShotRole.wrist]);
+    expect(plan.first.focus, isNull);
+    expect(plan.last.focus, isNull);
+    final macros = plan.where((s) => s.focus != null).map((s) => s.focus).toSet();
+    expect(macros, contains(ShotRole.crown));
+    expect(macros, contains(ShotRole.dial));
+    // Una clip già di dettaglio resta sul suo dettaglio.
+    final p2 = planVintage(const [ShotRole.hand, ShotRole.crown, ShotRole.wrist]);
+    expect(p2.where((s) => s.item == 1).every((s) => s.focus == ShotRole.crown), isTrue);
+
+    // Immagine finta: sfondo liscio, "cassa" a scacchi in (180, 140) e corona a destra.
+    const w = 320, h = 400;
+    final px = Uint8List(w * h * 4);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = (y * w + x) * 4;
+        var v = 90 + (x + y) ~/ 20;
+        final dx = x - 180, dy = y - 140;
+        if (dx * dx + dy * dy < 60 * 60) v = ((x ~/ 4 + y ~/ 4) % 2 == 0) ? 230 : 40;
+        if (x >= 240 && x < 252 && (y - 140).abs() < 8) v = ((x + y) % 4 < 2) ? 240 : 30;
+        px[i] = v;
+        px[i + 1] = v;
+        px[i + 2] = v;
+        px[i + 3] = 255;
+      }
+    }
+    final f = watchFocus(px, w, h);
+    expect(f.cx, closeTo(180, 25));
+    expect(f.cy, closeTo(140, 25));
+    expect(f.head, inInclusiveRange(70, 170));
+    expect(f.crownX, greaterThan(f.cx + 30));
+    final big = f.scaled(640, 800);
+    expect(big.cx, closeTo(f.cx * 2, 1e-9));
+
+    final (tx, ty, side) = macroArea(f, ShotRole.crown)!;
+    expect(tx, greaterThan(f.cx));
+    expect(side, lessThan(f.head));
+    expect(macroArea(f, ShotRole.wrist), isNull);
+
+    // Clip 4K verticale, macro sulla corona a destra: zoom alto, spostato a destra.
+    final crop = videoMacroCrop(
+        srcW: 2160, srcH: 3840, outAspect: 9 / 16, tx: 1700, ty: 1900, side: 400, maxZoom: videoMaxZoom(2160, 3840));
+    expect(crop.zoom, closeTo(3.0, 1e-9));
+    expect(crop.x, greaterThan(0.3));
+    expect(crop.y, closeTo(0, 0.1));
+    // Clip 1080p: lo zoom si ferma prima per non perdere nitidezza.
+    expect(videoMaxZoom(1080, 1920), closeTo(1.6, 1e-9));
+    expect(videoMaxZoom(0, 0), 1.5);
+    // Il ritaglio "pieno" si salva nel progetto.
+    final vc = VideoClip(path: 'a.mp4', sourceDuration: const Duration(seconds: 2), hasAudio: false, cropZoom: 2, cropFill: true);
+    expect(VideoClip.fromJson(vc.toJson()).cropFill, isTrue);
+  });
+
   test('progetto vuoto lancia un errore', () {
     expect(() => ExportCommand(project: Project(), outputPath: '/o.mp4').build(), throwsStateError);
   });
@@ -538,7 +593,9 @@ void main() {
         height: f == 'a.mp4' ? 720 : 1280,
         effect: ClipEffect.vignette,
         adjust: vintageLook,
-        cropZoom: shot.at > 0.7 ? 1.25 : 1.0,
+        cropZoom: shot.focus != null ? 2.0 : 1.0,
+        cropX: shot.focus == ShotRole.crown ? 0.8 : 0.0,
+        cropFill: shot.focus != null,
       ));
     }
     vintage.audios.add(AudioItem(path: '$dir/m.mp3', start: Duration.zero, duration: const Duration(seconds: 3),
